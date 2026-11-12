@@ -1,8 +1,5 @@
 package org.mozilla.javascript;
 
-import org.mozilla.javascript.mapped.MappingContext;
-import org.mozilla.javascript.mapped.MappingNamespaceProvider;
-
 import static java.lang.reflect.Modifier.isProtected;
 import static java.lang.reflect.Modifier.isPublic;
 
@@ -15,6 +12,8 @@ import java.security.AccessControlContext;
 import java.security.AllPermission;
 import java.security.Permission;
 import java.util.*;
+import org.mozilla.javascript.mapped.JavascriptMappingContext;
+import org.mozilla.javascript.mapped.JavascriptMappingNamespaceProvider;
 
 /**
  * @author Mike Shaver
@@ -30,9 +29,7 @@ class JavaMembers {
 
     private Class<?> cl;
 
-    /**
-     * A complete member cache for one mapping namespace.
-     */
+    /** A complete member cache for one mapping namespace. */
     private static final class MemberCache {
 
         final Map<String, Object> members = new HashMap<>();
@@ -66,27 +63,27 @@ class JavaMembers {
         }
     }
 
-    /**
-     * Returns the mapping provider associated with the current script context.
-     */
-    private static MappingNamespaceProvider getMappingProvider() {
-        return MappingContext.getProvider();
+    /** Returns the mapping provider associated with the current script context. */
+    private static JavascriptMappingNamespaceProvider getMappingProvider() {
+        return JavascriptMappingContext.getProvider();
     }
 
     /**
      * Returns the active member cache.
-     * <p>
-     * The namespace is queried dynamically so that the same JavaMembers
-     * instance can switch between NAMED and OFFICIAL namespaces.
+     *
+     * <p>The namespace is queried dynamically so that the same JavaMembers instance can switch
+     * between NAMED and OFFICIAL namespaces.
      */
     private MemberCache getActiveCache() {
-        MappingNamespaceProvider provider = getMappingProvider();
+        JavascriptMappingNamespaceProvider provider = getMappingProvider();
 
         if (provider == null) {
             return namedCache;
         }
 
-        return provider.getCurrentNamespace() == provider.getOfficialNamespace() ? officialCache : namedCache;
+        return provider.getCurrentNamespace() == provider.getOfficialNamespace()
+                ? officialCache
+                : namedCache;
     }
 
     private String mapMethodName(Method method, int namespace) {
@@ -109,9 +106,7 @@ class JavaMembers {
         return mappedName != null ? mappedName : field.getName();
     }
 
-    /**
-     * Returns the method name in the currently active namespace.
-     */
+    /** Returns the method name in the currently active namespace. */
     String getMethodName(Method method) {
         if (getMappingProvider() == null) {
             return method.getName();
@@ -120,9 +115,7 @@ class JavaMembers {
         return mapMethodName(method, getMappingProvider().getCurrentNamespace());
     }
 
-    /**
-     * Returns the field name in the currently active namespace.
-     */
+    /** Returns the field name in the currently active namespace. */
     String getFieldName(Field field) {
         if (getMappingProvider() == null) {
             return field.getName();
@@ -131,10 +124,7 @@ class JavaMembers {
         return mapFieldName(field, getMappingProvider().getCurrentNamespace());
     }
 
-    /**
-     * This method returns true if we are on a modular version of Java
-     * (Java 11 or up).
-     */
+    /** This method returns true if we are on a modular version of Java (Java 11 or up). */
     private static boolean isModularJava() {
         try {
             Class.class.getMethod("getModule");
@@ -234,7 +224,9 @@ class JavaMembers {
         Object javaValue = Context.jsToJava(value, field.getType());
 
         try {
-            field.set(isStatic || Modifier.isStatic(field.getModifiers()) ? null : javaObject, javaValue);
+            field.set(
+                    isStatic || Modifier.isStatic(field.getModifiers()) ? null : javaObject,
+                    javaValue);
         } catch (IllegalAccessException accessEx) {
             if ((field.getModifiers() & Modifier.FINAL) != 0) {
                 // Treat Java final the same as JavaScript [[READONLY]].
@@ -243,7 +235,11 @@ class JavaMembers {
 
             throw Context.throwAsScriptRuntimeEx(accessEx);
         } catch (IllegalArgumentException argEx) {
-            throw Context.reportRuntimeErrorById("msg.java.internal.field.type", value == null ? "null" : value.getClass().getName(), field, javaObject == null ? "null" : javaObject.getClass().getName());
+            throw Context.reportRuntimeErrorById(
+                    "msg.java.internal.field.type",
+                    value == null ? "null" : value.getClass().getName(),
+                    field,
+                    javaObject == null ? "null" : javaObject.getClass().getName());
         }
     }
 
@@ -351,7 +347,8 @@ class JavaMembers {
                 String sig = liveConnectSignature(type);
 
                 if (isCtor) {
-                    if (sigStart + sig.length() == name.length() && name.regionMatches(sigStart, sig, 0, sig.length())) {
+                    if (sigStart + sig.length() == name.length()
+                            && name.regionMatches(sigStart, sig, 0, sig.length())) {
                         return methodsOrCtor;
                     }
                 } else {
@@ -361,7 +358,8 @@ class JavaMembers {
                         continue;
                     }
 
-                    if (sigStart + sig.length() == name.length() && name.regionMatches(sigStart, sig, 0, sig.length())) {
+                    if (sigStart + sig.length() == name.length()
+                            && name.regionMatches(sigStart, sig, 0, sig.length())) {
                         return methodsOrCtor;
                     }
                 }
@@ -371,7 +369,8 @@ class JavaMembers {
         return null;
     }
 
-    private Object getExplicitFunction(Scriptable scope, String name, Object javaObject, boolean isStatic) {
+    private Object getExplicitFunction(
+            Scriptable scope, String name, Object javaObject, boolean isStatic) {
         MemberCache cache = getActiveCache();
 
         Map<String, Object> ht = isStatic ? cache.staticMembers : cache.members;
@@ -396,7 +395,8 @@ class JavaMembers {
 
                 member = ht.get(trueName);
 
-                if (member instanceof NativeJavaMethod && ((NativeJavaMethod) member).methods.length > 1) {
+                if (member instanceof NativeJavaMethod
+                        && ((NativeJavaMethod) member).methods.length > 1) {
 
                     NativeJavaMethod fun = new NativeJavaMethod(methodOrCtor, name);
 
@@ -412,10 +412,9 @@ class JavaMembers {
         return member;
     }
 
-    /**
-     * Retrieves mapping of methods to accessible methods for a class.
-     */
-    private Method[] discoverAccessibleMethods(Class<?> clazz, boolean includeProtected, boolean includePrivate) {
+    /** Retrieves mapping of methods to accessible methods for a class. */
+    private Method[] discoverAccessibleMethods(
+            Class<?> clazz, boolean includeProtected, boolean includePrivate) {
         Map<MethodSignature, Method> map = new HashMap<>();
 
         discoverAccessibleMethods(clazz, map, includeProtected, includePrivate);
@@ -424,7 +423,11 @@ class JavaMembers {
     }
 
     @SuppressWarnings("deprecation")
-    private void discoverAccessibleMethods(Class<?> clazz, Map<MethodSignature, Method> map, boolean includeProtected, boolean includePrivate) {
+    private void discoverAccessibleMethods(
+            Class<?> clazz,
+            Map<MethodSignature, Method> map,
+            boolean includeProtected,
+            boolean includePrivate) {
         if (isPublic(clazz.getModifiers()) || includePrivate) {
             try {
                 if (includeProtected || includePrivate) {
@@ -451,7 +454,8 @@ class JavaMembers {
                             Class<?>[] interfaces = clazz.getInterfaces();
 
                             for (Class<?> intface : interfaces) {
-                                discoverAccessibleMethods(intface, map, includeProtected, includePrivate);
+                                discoverAccessibleMethods(
+                                        intface, map, includeProtected, includePrivate);
                             }
 
                             clazz = clazz.getSuperclass();
@@ -469,7 +473,10 @@ class JavaMembers {
                 return;
 
             } catch (SecurityException e) {
-                Context.reportWarning("Could not discover accessible methods of class " + clazz.getName() + " due to lack of privileges, attempting superclasses/interfaces.");
+                Context.reportWarning(
+                        "Could not discover accessible methods of class "
+                                + clazz.getName()
+                                + " due to lack of privileges, attempting superclasses/interfaces.");
             }
         }
 
@@ -546,14 +553,15 @@ class JavaMembers {
 
     /**
      * Reflects Java members and builds both namespace caches.
-     * <p>
-     * Reflection is performed only once. The resulting methods and fields
-     * are indexed independently in NAMED and OFFICIAL namespaces.
+     *
+     * <p>Reflection is performed only once. The resulting methods and fields are indexed
+     * independently in NAMED and OFFICIAL namespaces.
      */
-    private void reflect(Context cx, Scriptable scope, boolean includeProtected, boolean includePrivate) {
+    private void reflect(
+            Context cx, Scriptable scope, boolean includeProtected, boolean includePrivate) {
         Method[] methods = discoverAccessibleMethods(cl, includeProtected, includePrivate);
         Field[] fields = getAccessibleFields(includeProtected, includePrivate);
-        MappingNamespaceProvider provider = getMappingProvider();
+        JavascriptMappingNamespaceProvider provider = getMappingProvider();
         int namedNamespace = provider == null ? -1 : provider.getNamedNamespace();
         int officialNamespace = provider == null ? -1 : provider.getOfficialNamespace();
         buildMemberCache(cx, scope, namedCache, methods, fields, provider, namedNamespace);
@@ -561,26 +569,34 @@ class JavaMembers {
         initializeConstructors(includePrivate);
     }
 
-    /**
-     * Builds one complete namespace-specific member cache.
-     */
-    private void buildMemberCache(Context cx, Scriptable scope, MemberCache cache, Method[] methods, Field[] fields, MappingNamespaceProvider provider, int namespace) {
+    /** Builds one complete namespace-specific member cache. */
+    private void buildMemberCache(
+            Context cx,
+            Scriptable scope,
+            MemberCache cache,
+            Method[] methods,
+            Field[] fields,
+            JavascriptMappingNamespaceProvider provider,
+            int namespace) {
         collectMethods(cache, methods, provider, namespace);
         wrapMethods(cx, scope, cache);
         collectFields(cache, scope, fields, provider, namespace);
     }
 
-    /**
-     * Collects methods into the namespace-specific member maps.
-     */
-    private void collectMethods(MemberCache cache, Method[] methods, MappingNamespaceProvider provider, int namespace) {
+    /** Collects methods into the namespace-specific member maps. */
+    private void collectMethods(
+        MemberCache cache, Method[] methods, JavascriptMappingNamespaceProvider provider, int namespace) {
 
         for (Method method : methods) {
             boolean isStatic = Modifier.isStatic(method.getModifiers());
 
             Map<String, Object> ht = isStatic ? cache.staticMembers : cache.members;
 
-            String name = provider == null ? method.getName() : Objects.requireNonNullElse(provider.mapMethodName(method, namespace), method.getName());
+            String name =
+                    provider == null
+                            ? method.getName()
+                            : Objects.requireNonNullElse(
+                                    provider.mapMethodName(method, namespace), method.getName());
 
             Object value = ht.get(name);
 
@@ -633,9 +649,7 @@ class JavaMembers {
         }
     }
 
-    /**
-     * Replaces reflected Method objects with NativeJavaMethod objects.
-     */
+    /** Replaces reflected Method objects with NativeJavaMethod objects. */
     @SuppressWarnings("unchecked")
     private void wrapMethods(Context cx, Scriptable scope, MemberCache cache) {
         for (int tableCursor = 0; tableCursor != 2; ++tableCursor) {
@@ -682,12 +696,19 @@ class JavaMembers {
         }
     }
 
-    /**
-     * Collects fields and resolves field/method name conflicts.
-     */
-    private void collectFields(MemberCache cache, Scriptable scope, Field[] fields, MappingNamespaceProvider provider, int namespace) {
+    /** Collects fields and resolves field/method name conflicts. */
+    private void collectFields(
+            MemberCache cache,
+            Scriptable scope,
+            Field[] fields,
+            JavascriptMappingNamespaceProvider provider,
+            int namespace) {
         for (Field field : fields) {
-            String name = provider == null ? field.getName() : Objects.requireNonNullElse(provider.mapFieldName(field, namespace), field.getName());
+            String name =
+                    provider == null
+                            ? field.getName()
+                            : Objects.requireNonNullElse(
+                                    provider.mapFieldName(field, namespace), field.getName());
 
             int mods = field.getModifiers();
 
@@ -706,7 +727,8 @@ class JavaMembers {
 
                     FieldAndMethods fam = new FieldAndMethods(scope, method.methods, field);
 
-                    Map<String, FieldAndMethods> fmht = isStatic ? cache.staticFieldAndMethods : cache.fieldAndMethods;
+                    Map<String, FieldAndMethods> fmht =
+                            isStatic ? cache.staticFieldAndMethods : cache.fieldAndMethods;
 
                     if (fmht == null) {
                         fmht = new HashMap<>();
@@ -737,14 +759,17 @@ class JavaMembers {
                 }
 
             } catch (SecurityException e) {
-                Context.reportWarning("Could not access field " + name + " of class " + cl.getName() + " due to lack of privileges.");
+                Context.reportWarning(
+                        "Could not access field "
+                                + name
+                                + " of class "
+                                + cl.getName()
+                                + " due to lack of privileges.");
             }
         }
     }
 
-    /**
-     * Constructors are namespace-independent and are initialized once.
-     */
+    /** Constructors are namespace-independent and are initialized once. */
     private void initializeConstructors(boolean includePrivate) {
         Constructor<?>[] constructors = getAccessibleConstructors(includePrivate);
 
@@ -769,7 +794,10 @@ class JavaMembers {
                 return cons;
 
             } catch (SecurityException e) {
-                Context.reportWarning("Could not access constructor of class " + cl.getName() + " due to lack of privileges.");
+                Context.reportWarning(
+                        "Could not access constructor of class "
+                                + cl.getName()
+                                + " due to lack of privileges.");
             }
         }
 
@@ -816,23 +844,24 @@ class JavaMembers {
 
     /**
      * Returns FieldAndMethods wrappers for the currently active namespace.
-     * <p>
-     * Each wrapper is newly created because it must be bound to the
-     * particular Java object.
+     *
+     * <p>Each wrapper is newly created because it must be bound to the particular Java object.
      */
-    Map<String, FieldAndMethods> getFieldAndMethodsObjects(Scriptable scope, Object javaObject, boolean isStatic) {
+    Map<String, FieldAndMethods> getFieldAndMethodsObjects(
+            Scriptable scope, Object javaObject, boolean isStatic) {
 
-        MappingNamespaceProvider provider = MappingContext.getProvider();
+        JavascriptMappingNamespaceProvider provider = JavascriptMappingContext.getProvider();
 
-        boolean official = provider != null && provider.getCurrentNamespace() == provider.getOfficialNamespace();
+        boolean official =
+                provider != null
+                        && provider.getCurrentNamespace() == provider.getOfficialNamespace();
 
         return getFieldAndMethodsObjects(scope, javaObject, isStatic, official);
     }
 
-    /**
-     * Mapping-aware entry point.
-     */
-    static JavaMembers lookupClass(Scriptable scope, Class<?> dynamicType, Class<?> staticType, boolean includeProtected) {
+    /** Mapping-aware entry point. */
+    static JavaMembers lookupClass(
+            Scriptable scope, Class<?> dynamicType, Class<?> staticType, boolean includeProtected) {
         JavaMembers members;
 
         ClassCache cache = ClassCache.get(scope);
@@ -896,7 +925,8 @@ class JavaMembers {
         return members;
     }
 
-    private static JavaMembers createJavaMembers(Scriptable scope, Class<?> cl, boolean includeProtected) {
+    private static JavaMembers createJavaMembers(
+            Scriptable scope, Class<?> cl, boolean includeProtected) {
 
         if (STRICT_REFLECTIVE_ACCESS) {
             return new JavaMembers_jdk11(scope, cl, includeProtected);
@@ -931,14 +961,17 @@ class JavaMembers {
     }
 
     RuntimeException reportMemberNotFound(String memberName) {
-        return Context.reportRuntimeErrorById("msg.java.member.not.found", cl.getName(), memberName);
+        return Context.reportRuntimeErrorById(
+                "msg.java.member.not.found", cl.getName(), memberName);
     }
 
-    Map<String, FieldAndMethods> getFieldAndMethodsObjects(Scriptable scope, Object javaObject, boolean isStatic, boolean official) {
+    Map<String, FieldAndMethods> getFieldAndMethodsObjects(
+            Scriptable scope, Object javaObject, boolean isStatic, boolean official) {
 
         MemberCache cache = official ? officialCache : namedCache;
 
-        Map<String, FieldAndMethods> ht = isStatic ? cache.staticFieldAndMethods : cache.fieldAndMethods;
+        Map<String, FieldAndMethods> ht =
+                isStatic ? cache.staticFieldAndMethods : cache.fieldAndMethods;
 
         if (ht == null) {
             return null;

@@ -1,49 +1,86 @@
-/* -*- Mode: java; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 4 -*-
- *
- * This Source Code Form is subject to the terms of the Mozilla Public
- * License, v. 2.0. If a copy of the MPL was not distributed with this
- * file, You can obtain one at http://mozilla.org/MPL/2.0/. */
-
 package org.mozilla.javascript;
+
+import org.mozilla.javascript.mapped.JavascriptMappingContext;
+import org.mozilla.javascript.mapped.JavascriptMappingNamespaceProvider;
 
 import java.io.IOException;
 import java.io.ObjectInputStream;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * This class reflects Java packages into the JavaScript environment. We lazily reflect classes and
- * subpackages, and use a caching/sharing system to ensure that members reflected into one
- * JavaPackage appear in all other references to the same package (as with Packages.java.lang and
- * java.lang).
- *
- * @author Mike Shaver
- * @see NativeJavaArray
- * @see NativeJavaObject
- * @see NativeJavaClass
+ * This class reflects Java packages into the JavaScript environment.
+ * <p>
+ * Java class lookup supports Mapping Namespace resolution.
+ * Positive and negative caches are isolated by Namespace.
  */
 public class NativeJavaPackage extends ScriptableObject {
+
     private static final long serialVersionUID = 7445054382212031523L;
 
+    private String packageName;
+
+    private transient ClassLoader classLoader;
+
+    /*
+     * Original Rhino cache.
+     * Used only when Mapping Provider is unavailable.
+     */
+    private Set<String> negativeCache = null;
+
+    /*
+     * Mapping-aware caches.
+     *
+     * Outer key: Namespace ID
+     * Inner key: property name
+     */
+    private transient Map<Integer, Map<String, Object>> mappedCache;
+
+    private transient Map<Integer, Set<String>> mappedNegativeCache;
+
+    /**
+     * 表示该包代理不绑定特定 Mapping Namespace。
+     * <p>
+     * 仅用于动态根包。
+     */
+    private static final int DYNAMIC_NAMESPACE = -1;
+
+    /**
+     * 创建该包代理时使用的 Mapping Namespace。
+     * <p>
+     * 普通包固定 Namespace；
+     * 动态根包在访问成员时使用当前 Namespace。
+     */
+    private final int sourceNamespace;
+
     NativeJavaPackage(boolean internalUsage, String packageName, ClassLoader classLoader) {
+        this(internalUsage, packageName, classLoader, DYNAMIC_NAMESPACE);
+    }
+
+    NativeJavaPackage(boolean internalUsage, String packageName, ClassLoader classLoader, int sourceNamespace) {
+        this.negativeCache = null;
         this.packageName = packageName;
         this.classLoader = classLoader;
+        this.sourceNamespace = sourceNamespace;
+    }
+
+    public NativeJavaPackage(String packageName, ClassLoader classLoader, int sourceNamespace) {
+        this(false, packageName, classLoader, sourceNamespace);
     }
 
     /**
-     * @deprecated NativeJavaPackage is an internal class, do not use it directly.
+     * 默认构造的 NativeJavaPackage 作为动态根包。
      */
     @Deprecated
     public NativeJavaPackage(String packageName, ClassLoader classLoader) {
-        this(false, packageName, classLoader);
+        this(false, packageName, classLoader, DYNAMIC_NAMESPACE);
     }
 
-    /**
-     * @deprecated NativeJavaPackage is an internal class, do not use it directly.
-     */
     @Deprecated
     public NativeJavaPackage(String packageName) {
-        this(false, packageName, Context.getCurrentContext().getApplicationClassLoader());
+        this(false, packageName, Context.getCurrentContext().getApplicationClassLoader(), DYNAMIC_NAMESPACE);
     }
 
     @Override
@@ -63,7 +100,7 @@ public class NativeJavaPackage extends ScriptableObject {
 
     @Override
     public void put(String id, Scriptable start, Object value) {
-        // Can't add properties to Java packages.  Sorry.
+        // Can't add properties to Java packages. Sorry.
     }
 
     @Override
@@ -81,63 +118,259 @@ public class NativeJavaPackage extends ScriptableObject {
         return NOT_FOUND;
     }
 
-    // set up a name which is known to be a package so we don't
-    // need to look for a class by that name
-    NativeJavaPackage forcePackage(String name, Scriptable scope) {
+    private int getEffectiveNamespace() {
+        if (this.sourceNamespace != DYNAMIC_NAMESPACE) {
+            return this.sourceNamespace;
+        }
+
+        JavascriptMappingNamespaceProvider provider = getMappingProvider();
+
+        if (provider == null) {
+            return DYNAMIC_NAMESPACE;
+        }
+
+        int namespace = provider.getCurrentNamespace();
+
+        if (namespace == DYNAMIC_NAMESPACE) {
+            throw new IllegalStateException("Invalid Mapping Namespace: " + namespace);
+        }
+
+        return namespace;
+    }
+
+    /**
+     * Set up a name which is known to be a package.
+     */
+    synchronized NativeJavaPackage forcePackage(String name, Scriptable scope) {
+        JavascriptMappingNamespaceProvider provider = getMappingProvider();
+
+        if (provider != null) {
+            int namespace = getEffectiveNamespace();
+
+            Map<String, Object> cache = getMappedCache(namespace);
+
+            Object cached = cache.get(name);
+
+            if (cached instanceof NativeJavaPackage) {
+                return (NativeJavaPackage) cached;
+            }
+
+            /*
+             * Do not overwrite an existing Java class or another
+             * resolved property in the Namespace-specific cache.
+             */
+            if (cached != null) {
+                return null;
+            }
+
+            String newPackage = packageName.length() == 0 ? name : packageName + "." + name;
+
+            NativeJavaPackage pkg = new NativeJavaPackage(true, newPackage, this.classLoader, namespace);
+
+            ScriptRuntime.setObjectProtoAndParent(pkg, scope);
+
+            cache.put(name, pkg);
+
+            // The property is no longer a failed lookup.
+            getMappedNegativeCache(namespace).remove(name);
+
+            return pkg;
+        }
+
+        /*
+         * Original Rhino behavior.
+         */
         Object cached = super.get(name, this);
-        if (cached != null && cached instanceof NativeJavaPackage) {
+
+        if (cached instanceof NativeJavaPackage) {
             return (NativeJavaPackage) cached;
         }
+
         String newPackage = packageName.length() == 0 ? name : packageName + "." + name;
+
         NativeJavaPackage pkg = new NativeJavaPackage(true, newPackage, classLoader);
+
         ScriptRuntime.setObjectProtoAndParent(pkg, scope);
+
         super.put(name, this, pkg);
+
         return pkg;
     }
 
     synchronized Object getPkgProperty(String name, Scriptable start, boolean createPkg) {
+        JavascriptMappingNamespaceProvider provider = getMappingProvider();
+
+        /*
+         * Mapping-aware lookup.
+         *
+         * Do not use ScriptableObject's original property cache here.
+         * Both positive and negative results must be isolated
+         * by the current Mapping Namespace.
+         */
+        if (provider != null) {
+            return getMappedPkgProperty(name, start, createPkg, provider);
+        }
+
+        /*
+         * Original Rhino lookup.
+         */
         Object cached = super.get(name, start);
-        if (cached != NOT_FOUND) return cached;
+
+        if (cached != NOT_FOUND) {
+            return cached;
+        }
+
         if (negativeCache != null && negativeCache.contains(name)) {
             // Performance optimization: see bug 421071
             return null;
         }
 
-        String className = (packageName.length() == 0) ? name : packageName + '.' + name;
+        String className = packageName.length() == 0 ? name : packageName + '.' + name;
+
         Context cx = Context.getContext();
+
         ClassShutter shutter = cx.getClassShutter();
+
         Scriptable newValue = null;
+
         if (shutter == null || shutter.visibleToScripts(className)) {
-            Class<?> cl = null;
+
+            Class<?> cl;
+
             if (classLoader != null) {
                 cl = Kit.classOrNull(classLoader, className);
             } else {
                 cl = Kit.classOrNull(className);
             }
+
             if (cl != null) {
                 WrapFactory wrapFactory = cx.getWrapFactory();
+
                 newValue = wrapFactory.wrapJavaClass(cx, getTopLevelScope(this), cl);
+
                 newValue.setPrototype(getPrototype());
             }
         }
+
         if (newValue == null) {
+
             if (createPkg) {
-                NativeJavaPackage pkg;
-                pkg = new NativeJavaPackage(true, className, classLoader);
+
+                NativeJavaPackage pkg = new NativeJavaPackage(true, className, classLoader);
+
                 ScriptRuntime.setObjectProtoAndParent(pkg, getParentScope());
+
                 newValue = pkg;
+
             } else {
-                // add to negative cache
-                if (negativeCache == null) negativeCache = new HashSet<>();
+
+                if (negativeCache == null) {
+                    negativeCache = new HashSet<>();
+                }
+
                 negativeCache.add(name);
             }
         }
+
         if (newValue != null) {
-            // Make it available for fast lookup and sharing of
-            // lazily-reflected constructors and static members.
             super.put(name, start, newValue);
         }
+
         return newValue;
+    }
+
+    private Object getMappedPkgProperty(String name, Scriptable start, boolean createPkg, JavascriptMappingNamespaceProvider provider) {
+        int namespace = getEffectiveNamespace();
+
+        Map<String, Object> cache = this.getMappedCache(namespace);
+        Set<String> negative = this.getMappedNegativeCache(namespace);
+
+        Object cached = cache.get(name);
+
+        if (cached != null) {
+            return cached;
+        }
+
+        if (negative.contains(name)) {
+            return null;
+        }
+
+        String className = this.packageName.isEmpty() ? name : this.packageName + "." + name;
+
+        // 使用包代理所属 Namespace，而不是当前执行环境的 Namespace。
+        String runtimeClassName = provider.mapClassNameToRuntime(className, namespace);
+
+        Context cx = Context.getContext();
+        ClassShutter shutter = cx.getClassShutter();
+
+        Scriptable newValue = null;
+
+        if (shutter == null || shutter.visibleToScripts(runtimeClassName)) {
+            Class<?> cl;
+
+            if (this.classLoader != null) {
+                cl = Kit.classOrNull(this.classLoader, runtimeClassName);
+            } else {
+                cl = Kit.classOrNull(runtimeClassName);
+            }
+
+            if (cl != null) {
+                WrapFactory wrapFactory = cx.getWrapFactory();
+
+                newValue = wrapFactory.wrapJavaClass(cx, getTopLevelScope(this), cl);
+
+                newValue.setPrototype(this.getPrototype());
+            }
+        }
+
+        if (newValue == null) {
+            if (createPkg) {
+                NativeJavaPackage pkg = new NativeJavaPackage(true, className, this.classLoader, namespace);
+
+                ScriptRuntime.setObjectProtoAndParent(pkg, this.getParentScope());
+
+                newValue = pkg;
+            } else {
+                negative.add(name);
+            }
+        }
+
+        if (newValue != null) {
+            cache.put(name, newValue);
+        }
+
+        return newValue;
+    }
+
+    /**
+     * Get the current Mapping Provider.
+     */
+    private static JavascriptMappingNamespaceProvider getMappingProvider() {
+        return JavascriptMappingContext.getProvider();
+    }
+
+    /**
+     * Get the positive cache for a Namespace.
+     */
+    private Map<String, Object> getMappedCache(int namespace) {
+
+        if (mappedCache == null) {
+            mappedCache = new HashMap<>();
+        }
+
+        return mappedCache.computeIfAbsent(namespace, ignored -> new HashMap<>());
+    }
+
+    /**
+     * Get the negative cache for a Namespace.
+     */
+    private Set<String> getMappedNegativeCache(int namespace) {
+
+        if (mappedNegativeCache == null) {
+            mappedNegativeCache = new HashMap<>();
+        }
+
+        return mappedNegativeCache.computeIfAbsent(namespace, ignored -> new HashSet<>());
     }
 
     @Override
@@ -146,8 +379,13 @@ public class NativeJavaPackage extends ScriptableObject {
     }
 
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
+
         in.defaultReadObject();
+
         this.classLoader = Context.getCurrentContext().getApplicationClassLoader();
+
+        this.mappedCache = null;
+        this.mappedNegativeCache = null;
     }
 
     @Override
@@ -157,19 +395,25 @@ public class NativeJavaPackage extends ScriptableObject {
 
     @Override
     public boolean equals(Object obj) {
-        if (obj instanceof NativeJavaPackage) {
-            NativeJavaPackage njp = (NativeJavaPackage) obj;
-            return packageName.equals(njp.packageName) && classLoader == njp.classLoader;
+        if (this == obj) {
+            return true;
         }
-        return false;
+
+        if (!(obj instanceof NativeJavaPackage)) {
+            return false;
+        }
+        NativeJavaPackage other = (NativeJavaPackage) obj;
+
+        return packageName.equals(other.packageName) && classLoader == other.classLoader && sourceNamespace == other.sourceNamespace;
     }
 
     @Override
     public int hashCode() {
-        return packageName.hashCode() ^ (classLoader == null ? 0 : classLoader.hashCode());
+        int result = packageName.hashCode();
+        result = 31 * result + System.identityHashCode(classLoader);
+        result = 31 * result + sourceNamespace;
+
+        return result;
     }
 
-    private String packageName;
-    private transient ClassLoader classLoader;
-    private Set<String> negativeCache = null;
 }

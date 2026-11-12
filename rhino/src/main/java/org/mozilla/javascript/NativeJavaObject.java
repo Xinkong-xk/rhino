@@ -6,9 +6,6 @@
 
 package org.mozilla.javascript;
 
-import org.mozilla.javascript.mapped.MappingContext;
-import org.mozilla.javascript.mapped.MappingNamespaceProvider;
-
 import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
@@ -21,6 +18,8 @@ import java.util.Date;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Objects;
+import org.mozilla.javascript.mapped.JavascriptMappingContext;
+import org.mozilla.javascript.mapped.JavascriptMappingNamespaceProvider;
 
 /**
  * This class reflects non-Array Java objects into the JavaScript environment. It reflect fields
@@ -53,14 +52,10 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
     static final byte CONVERSION_NONTRIVIAL = 0;
     static final byte CONVERSION_NONE = 99;
 
-    /**
-     * The prototype of this object.
-     */
+    /** The prototype of this object. */
     protected Scriptable prototype;
 
-    /**
-     * The parent scope of this object.
-     */
+    /** The parent scope of this object. */
     protected Scriptable parent;
 
     protected transient Object javaObject;
@@ -106,14 +101,14 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
         JavaIterableIterator.init(scope, sealed);
     }
 
-    public NativeJavaObject() {
-    }
+    public NativeJavaObject() {}
 
     public NativeJavaObject(Scriptable scope, Object javaObject, Class<?> staticType) {
         this(scope, javaObject, staticType, false);
     }
 
-    public NativeJavaObject(Scriptable scope, Object javaObject, Class<?> staticType, boolean isAdapter) {
+    public NativeJavaObject(
+            Scriptable scope, Object javaObject, Class<?> staticType, boolean isAdapter) {
         this.parent = scope;
         this.javaObject = javaObject;
         this.staticType = staticType;
@@ -134,7 +129,7 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
     }
 
     private Map<String, FieldAndMethods> getActiveFieldAndMethods() {
-        MappingNamespaceProvider provider = MappingContext.getProvider();
+        JavascriptMappingNamespaceProvider provider = JavascriptMappingContext.getProvider();
 
         if (provider != null && provider.getCurrentNamespace() == provider.getOfficialNamespace()) {
             return officialFieldAndMethods;
@@ -197,7 +192,8 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
         // We could be asked to modify the value of a property in the
         // prototype. Since we can't add a property to a Java object,
         // we modify it in the prototype rather than copy it down.
-        if (prototype == null || members.has(name, false)) members.put(this, name, javaObject, value, false);
+        if (prototype == null || members.has(name, false))
+            members.put(this, name, javaObject, value, false);
         else prototype.put(name, prototype, value);
     }
 
@@ -226,44 +222,36 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
     }
 
     @Override
-    public void delete(String name) {
-    }
+    public void delete(String name) {}
 
     @Override
-    public void delete(Symbol key) {
-    }
+    public void delete(Symbol key) {}
 
     @Override
-    public void delete(int index) {
-    }
+    public void delete(int index) {}
 
     @Override
     public Scriptable getPrototype() {
         if (prototype == null && javaObject instanceof String) {
-            return TopLevel.getBuiltinPrototype(ScriptableObject.getTopLevelScope(parent), TopLevel.Builtins.String);
+            return TopLevel.getBuiltinPrototype(
+                    ScriptableObject.getTopLevelScope(parent), TopLevel.Builtins.String);
         }
         return prototype;
     }
 
-    /**
-     * Sets the prototype of the object.
-     */
+    /** Sets the prototype of the object. */
     @Override
     public void setPrototype(Scriptable m) {
         prototype = m;
     }
 
-    /**
-     * Returns the parent (enclosing) scope of the object.
-     */
+    /** Returns the parent (enclosing) scope of the object. */
     @Override
     public Scriptable getParentScope() {
         return parent;
     }
 
-    /**
-     * Sets the parent (enclosing) scope of the object.
-     */
+    /** Sets the parent (enclosing) scope of the object. */
     @Override
     public void setParentScope(Scriptable m) {
         parent = m;
@@ -276,7 +264,7 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
 
     /**
      * @deprecated Use {@link Context#getWrapFactory()} together with calling {@link
-     * WrapFactory#wrap(Context, Scriptable, Object, Class)}
+     *     WrapFactory#wrap(Context, Scriptable, Object, Class)}
      */
     @Deprecated
     public static Object wrap(Scriptable scope, Object obj, Class<?> staticType) {
@@ -320,7 +308,12 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
             Object converterObject = get(converterName, this);
             if (converterObject instanceof Function) {
                 Function f = (Function) converterObject;
-                value = f.call(Context.getContext(), f.getParentScope(), this, ScriptRuntime.emptyArgs);
+                value =
+                        f.call(
+                                Context.getContext(),
+                                f.getParentScope(),
+                                this,
+                                ScriptRuntime.emptyArgs);
             } else {
                 if (hint == ScriptRuntime.NumberClass && javaObject instanceof Boolean) {
                     boolean b = ((Boolean) javaObject).booleanValue();
@@ -551,9 +544,7 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
         return coerceTypeImpl(type, value);
     }
 
-    /**
-     * Type-munging for field setting and method invocation. Conforms to LC3 specification
-     */
+    /** Type-munging for field setting and method invocation. Conforms to LC3 specification */
     static Object coerceTypeImpl(Class<?> type, Object value) {
         if (value != null && value.getClass() == type) {
             return value;
@@ -577,7 +568,9 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
 
             case JSTYPE_BOOLEAN:
                 // Under LC3, only JS Booleans can be coerced into a Boolean value
-                if (type == Boolean.TYPE || type == ScriptRuntime.BooleanClass || type == ScriptRuntime.ObjectClass) {
+                if (type == Boolean.TYPE
+                        || type == ScriptRuntime.BooleanClass
+                        || type == ScriptRuntime.ObjectClass) {
                     return value;
                 } else if (type == ScriptRuntime.StringClass) {
                     return value.toString();
@@ -592,15 +585,18 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
                     return ScriptRuntime.toString(value);
                 } else if (type == ScriptRuntime.ObjectClass) {
                     Context context = Context.getCurrentContext();
-                    if ((context != null) && context.hasFeature(Context.FEATURE_INTEGER_WITHOUT_DECIMAL_PLACE)) {
+                    if ((context != null)
+                            && context.hasFeature(Context.FEATURE_INTEGER_WITHOUT_DECIMAL_PLACE)) {
                         // to process numbers like 2.0 as 2 without decimal place
                         long roundedValue = Math.round(toDouble(value));
                         if (roundedValue == toDouble(value)) {
                             return coerceToNumber(Long.TYPE, value);
                         }
                     }
-                    return coerceToNumber(jsTypeCode == JSTYPE_BIGINT ? BigInteger.class : Double.TYPE, value);
-                } else if ((type.isPrimitive() && type != Boolean.TYPE) || ScriptRuntime.NumberClass.isAssignableFrom(type)) {
+                    return coerceToNumber(
+                            jsTypeCode == JSTYPE_BIGINT ? BigInteger.class : Double.TYPE, value);
+                } else if ((type.isPrimitive() && type != Boolean.TYPE)
+                        || ScriptRuntime.NumberClass.isAssignableFrom(type)) {
                     return coerceToNumber(type, value);
                 } else {
                     reportConversionError(value, type);
@@ -619,7 +615,8 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
                         return Character.valueOf(((CharSequence) value).charAt(0));
                     }
                     return coerceToNumber(type, value);
-                } else if ((type.isPrimitive() && type != Boolean.TYPE) || ScriptRuntime.NumberClass.isAssignableFrom(type)) {
+                } else if ((type.isPrimitive() && type != Boolean.TYPE)
+                        || ScriptRuntime.NumberClass.isAssignableFrom(type)) {
                     return coerceToNumber(type, value);
                 } else {
                     reportConversionError(value, type);
@@ -694,7 +691,10 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
                     value = ((Wrapper) value).unwrap();
                     if (type.isInstance(value)) return value;
                     reportConversionError(value, type);
-                } else if (type.isInterface() && (value instanceof NativeObject || (value instanceof Callable && value instanceof ScriptableObject))) {
+                } else if (type.isInterface()
+                        && (value instanceof NativeObject
+                                || (value instanceof Callable
+                                        && value instanceof ScriptableObject))) {
                     // Try to use function/object as implementation of Java interface.
                     return createInterfaceAdapter(type, (ScriptableObject) value);
                 } else {
@@ -734,11 +734,19 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
             if (valueClass == ScriptRuntime.CharacterClass) {
                 return value;
             }
-            return Character.valueOf((char) toInteger(value, ScriptRuntime.CharacterClass, Character.MIN_VALUE, Character.MAX_VALUE));
+            return Character.valueOf(
+                    (char)
+                            toInteger(
+                                    value,
+                                    ScriptRuntime.CharacterClass,
+                                    Character.MIN_VALUE,
+                                    Character.MAX_VALUE));
         }
 
         // Double, Float
-        if (type == ScriptRuntime.ObjectClass || type == ScriptRuntime.DoubleClass || type == Double.TYPE) {
+        if (type == ScriptRuntime.ObjectClass
+                || type == ScriptRuntime.DoubleClass
+                || type == Double.TYPE) {
             if (valueClass == ScriptRuntime.DoubleClass) {
                 return value;
             }
@@ -765,7 +773,8 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
             if (absNumber < Float.MIN_VALUE) {
                 return Float.valueOf((number > 0.0) ? +0.0f : -0.0f);
             } else if (absNumber > Float.MAX_VALUE) {
-                return Float.valueOf((number > 0.0) ? Float.POSITIVE_INFINITY : Float.NEGATIVE_INFINITY);
+                return Float.valueOf(
+                        (number > 0.0) ? Float.POSITIVE_INFINITY : Float.NEGATIVE_INFINITY);
             } else {
                 return Float.valueOf((float) number);
             }
@@ -776,7 +785,13 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
             if (valueClass == ScriptRuntime.IntegerClass) {
                 return value;
             }
-            return Integer.valueOf((int) toInteger(value, ScriptRuntime.IntegerClass, Integer.MIN_VALUE, Integer.MAX_VALUE));
+            return Integer.valueOf(
+                    (int)
+                            toInteger(
+                                    value,
+                                    ScriptRuntime.IntegerClass,
+                                    Integer.MIN_VALUE,
+                                    Integer.MAX_VALUE));
         }
 
         if (type == ScriptRuntime.LongClass || type == Long.TYPE) {
@@ -799,14 +814,26 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
             if (valueClass == ScriptRuntime.ShortClass) {
                 return value;
             }
-            return Short.valueOf((short) toInteger(value, ScriptRuntime.ShortClass, Short.MIN_VALUE, Short.MAX_VALUE));
+            return Short.valueOf(
+                    (short)
+                            toInteger(
+                                    value,
+                                    ScriptRuntime.ShortClass,
+                                    Short.MIN_VALUE,
+                                    Short.MAX_VALUE));
         }
 
         if (type == ScriptRuntime.ByteClass || type == Byte.TYPE) {
             if (valueClass == ScriptRuntime.ByteClass) {
                 return value;
             }
-            return Byte.valueOf((byte) toInteger(value, ScriptRuntime.ByteClass, Byte.MIN_VALUE, Byte.MAX_VALUE));
+            return Byte.valueOf(
+                    (byte)
+                            toInteger(
+                                    value,
+                                    ScriptRuntime.ByteClass,
+                                    Byte.MIN_VALUE,
+                                    Byte.MAX_VALUE));
         }
 
         return Double.valueOf(toDouble(value));
@@ -872,7 +899,10 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
     static void reportConversionError(Object value, Class<?> type) {
         // It uses String.valueOf(value), not value.toString() since
         // value can be null, bug 282447.
-        throw Context.reportRuntimeErrorById("msg.conversion.not.allowed", String.valueOf(value), JavaMembers.javaSignature(type));
+        throw Context.reportRuntimeErrorById(
+                "msg.conversion.not.allowed",
+                String.valueOf(value),
+                JavaMembers.javaSignature(type));
     }
 
     private void writeObject(ObjectOutputStream out) throws IOException {
@@ -926,16 +956,17 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
         initMembers();
     }
 
-    private static Callable symbol_iterator = (Context cx, Scriptable scope, Scriptable thisObj, Object[] args) -> {
-        if (!(thisObj instanceof NativeJavaObject)) {
-            throw ScriptRuntime.typeErrorById("msg.incompat.call", SymbolKey.ITERATOR);
-        }
-        Object javaObject = ((NativeJavaObject) thisObj).javaObject;
-        if (!(javaObject instanceof Iterable)) {
-            throw ScriptRuntime.typeErrorById("msg.incompat.call", SymbolKey.ITERATOR);
-        }
-        return new JavaIterableIterator(scope, (Iterable) javaObject);
-    };
+    private static Callable symbol_iterator =
+            (Context cx, Scriptable scope, Scriptable thisObj, Object[] args) -> {
+                if (!(thisObj instanceof NativeJavaObject)) {
+                    throw ScriptRuntime.typeErrorById("msg.incompat.call", SymbolKey.ITERATOR);
+                }
+                Object javaObject = ((NativeJavaObject) thisObj).javaObject;
+                if (!(javaObject instanceof Iterable)) {
+                    throw ScriptRuntime.typeErrorById("msg.incompat.call", SymbolKey.ITERATOR);
+                }
+                return new JavaIterableIterator(scope, (Iterable) javaObject);
+            };
 
     private static final class JavaIterableIterator extends ES6Iterator {
         private static final long serialVersionUID = 1L;
@@ -945,9 +976,7 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
             ES6Iterator.init(scope, sealed, new JavaIterableIterator(), ITERATOR_TAG);
         }
 
-        /**
-         * Only for constructing the prototype object.
-         */
+        /** Only for constructing the prototype object. */
         private JavaIterableIterator() {
             super();
         }
@@ -987,7 +1016,9 @@ public class NativeJavaObject implements Scriptable, SymbolScriptable, Wrapper, 
     @Override
     @SuppressWarnings("EqualsGetClass")
     public boolean equals(Object obj) {
-        return obj != null && obj.getClass().equals(getClass()) && Objects.equals(((NativeJavaObject) obj).javaObject, javaObject);
+        return obj != null
+                && obj.getClass().equals(getClass())
+                && Objects.equals(((NativeJavaObject) obj).javaObject, javaObject);
     }
 
     @Override

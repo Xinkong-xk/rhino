@@ -1,4 +1,3 @@
-
 /* -*- Mode: java; tab-width: 8; indent-tabs-mode: nil; c-basic-offset: 4 -*-
  *
  * This Source Code Form is subject to the terms of the Mozilla Public
@@ -8,12 +7,11 @@
 
 package org.mozilla.javascript;
 
-import org.mozilla.javascript.mapped.MappingContext;
-import org.mozilla.javascript.mapped.MappingNamespaceProvider;
-
 import java.lang.reflect.Array;
 import java.lang.reflect.Modifier;
 import java.util.Map;
+import org.mozilla.javascript.mapped.JavascriptMappingContext;
+import org.mozilla.javascript.mapped.JavascriptMappingNamespaceProvider;
 
 /**
  * This class reflects Java classes into the JavaScript environment, mainly for constructors and
@@ -35,8 +33,7 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
 
     private Map<String, FieldAndMethods> officialStaticFieldAndMethods;
 
-    public NativeJavaClass() {
-    }
+    public NativeJavaClass() {}
 
     public NativeJavaClass(Scriptable scope, Class<?> cl) {
         this(scope, cl, false);
@@ -75,11 +72,14 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
             return null;
         }
 
-        MappingNamespaceProvider provider = MappingContext.getProvider();
+        JavascriptMappingNamespaceProvider provider = JavascriptMappingContext.getProvider();
 
-        boolean official = provider != null && provider.getCurrentNamespace() == provider.getOfficialNamespace();
+        boolean official =
+                provider != null
+                        && provider.getCurrentNamespace() == provider.getOfficialNamespace();
 
-        Map<String, FieldAndMethods> activeFieldAndMethods = official ? officialStaticFieldAndMethods : namedStaticFieldAndMethods;
+        Map<String, FieldAndMethods> activeFieldAndMethods =
+                official ? officialStaticFieldAndMethods : namedStaticFieldAndMethods;
 
         if (activeFieldAndMethods != null) {
             Object result = activeFieldAndMethods.get(name);
@@ -175,7 +175,8 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
 
             if (index < 0) {
                 String sig = NativeJavaMethod.scriptSignature(args);
-                throw Context.reportRuntimeErrorById("msg.no.java.ctor", classObject.getName(), sig);
+                throw Context.reportRuntimeErrorById(
+                        "msg.no.java.ctor", classObject.getName(), sig);
             }
 
             // Found the constructor, so try invoking it.
@@ -193,7 +194,9 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
             // When running on Android create an InterfaceAdapter since our
             // bytecode generation won't work on Dalvik VM.
             if ("Dalvik".equals(System.getProperty("java.vm.name")) && classObject.isInterface()) {
-                Object obj = createInterfaceAdapter(classObject, ScriptableObject.ensureScriptableObject(args[0]));
+                Object obj =
+                        createInterfaceAdapter(
+                                classObject, ScriptableObject.ensureScriptableObject(args[0]));
                 return cx.getWrapFactory().wrapAsJavaObject(cx, scope, obj, null);
             }
 
@@ -217,7 +220,8 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
         throw Context.reportRuntimeErrorById("msg.cant.instantiate", msg, classObject.getName());
     }
 
-    static Scriptable constructSpecific(Context cx, Scriptable scope, Object[] args, MemberBox ctor) {
+    static Scriptable constructSpecific(
+            Context cx, Scriptable scope, Object[] args, MemberBox ctor) {
 
         Object instance = constructInternal(args, ctor);
 
@@ -241,7 +245,10 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
 
             // Handle special situation where a single variable parameter
             // is given and it is a Java or ECMA array.
-            if (args.length == argTypes.length && (args[args.length - 1] == null || args[args.length - 1] instanceof NativeArray || args[args.length - 1] instanceof NativeJavaArray)) {
+            if (args.length == argTypes.length
+                    && (args[args.length - 1] == null
+                            || args[args.length - 1] instanceof NativeArray
+                            || args[args.length - 1] instanceof NativeJavaArray)) {
 
                 varArgs = Context.jsToJava(args[args.length - 1], argTypes[argTypes.length - 1]);
             } else {
@@ -281,9 +288,7 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
         return "[JavaClass " + getClassObject().getName() + "]";
     }
 
-    /**
-     * Determines if prototype is a wrapped Java object and performs a Java instanceof.
-     */
+    /** Determines if prototype is a wrapped Java object and performs a Java instanceof. */
     @Override
     public boolean hasInstance(Scriptable value) {
         if (value instanceof Wrapper && !(value instanceof NativeJavaClass)) {
@@ -296,11 +301,11 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
 
     /**
      * Finds a nested class using the current mapping namespace.
-     * <p>
-     * When no mapping provider is active, the original Rhino lookup behavior is preserved.
+     *
+     * <p>When no mapping provider is active, the original Rhino lookup behavior is preserved.
      */
     private Class<?> findNestedClass(Class<?> parentClass, String name) {
-        MappingNamespaceProvider provider = MappingContext.getProvider();
+        JavascriptMappingNamespaceProvider provider = JavascriptMappingContext.getProvider();
 
         if (provider == null) {
             return findNestedClassUnmapped(parentClass, name);
@@ -323,9 +328,7 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
         return null;
     }
 
-    /**
-     * Preserves Rhino's original nested class lookup behavior.
-     */
+    /** Preserves Rhino's original nested class lookup behavior. */
     private static Class<?> findNestedClassUnmapped(Class<?> parentClass, String name) {
         String nestedClassName = parentClass.getName() + '$' + name;
         ClassLoader loader = parentClass.getClassLoader();
@@ -337,11 +340,12 @@ public class NativeJavaClass extends NativeJavaObject implements Function {
         return Kit.classOrNull(loader, nestedClassName);
     }
 
-    /**
-     * Extracts the simple name from a JVM binary or internal class name.
-     */
+    /** Extracts the simple name from a JVM binary or internal class name. */
     private static String getSimpleClassName(String className) {
-        int separator = Math.max(className.lastIndexOf('$'), Math.max(className.lastIndexOf('/'), className.lastIndexOf('.')));
+        int separator =
+                Math.max(
+                        className.lastIndexOf('$'),
+                        Math.max(className.lastIndexOf('/'), className.lastIndexOf('.')));
 
         return className.substring(separator + 1);
     }
